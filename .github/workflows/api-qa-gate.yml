@@ -1,0 +1,84 @@
+name: API QA Gate
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  api-qa-gate:
+    runs-on: ubuntu-latest
+
+    env:
+      DATABASE_URL: sqlite:///./data/sample_api.db
+      JWT_SECRET_KEY: ci-only-local-jwt-secret-key-at-least-32-bytes
+      SEED_ALICE_PASSWORD: ci-alice-test-pass
+      SEED_BOB_PASSWORD: ci-bob-test-pass
+      SEED_ADMIN_PASSWORD: ci-admin-test-pass
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r sample-api/requirements.txt
+          pip install -e "./qa-runner[dev]"
+
+      - name: Run unit tests (sample-api & qa-runner)
+        run: |
+          pytest sample-api -v
+          pytest qa-runner -v
+
+      - name: Seed and start sample-api locally
+        run: |
+          cd sample-api
+          python seed.py
+          nohup uvicorn app.main:app --host 127.0.0.1 --port 8000 > /tmp/sample-api.log 2>&1 &
+          echo $! > /tmp/sample-api.pid
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/health > /dev/null; then
+              echo "sample-api is healthy"
+              exit 0
+            fi
+            sleep 0.5
+          done
+          echo "sample-api failed to become healthy"
+          cat /tmp/sample-api.log
+          exit 1
+
+      - name: Run OpenAPI contract & auth regression QA gate
+        id: qa_gate
+        run: |
+          python qa-runner/cli.py \
+            --spec http://127.0.0.1:8000/openapi.json \
+            --base-url http://127.0.0.1:8000 \
+            --policy qa-runner/tests/auth_policy.yaml \
+            --max-examples 20 \
+            --md-out reports/qa-report.md \
+            --html-out reports/qa-report.html
+
+      - name: Stop sample-api
+        if: always()
+        run: |
+          if [ -f /tmp/sample-api.pid ]; then
+            kill "$(cat /tmp/sample-api.pid)" || true
+          fi
+
+      - name: Upload QA reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-qa-reports
+          path: |
+            reports/qa-report.md
+            reports/qa-report.html
+          if-no-files-found: warn

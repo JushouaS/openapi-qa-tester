@@ -1,0 +1,63 @@
+auth:
+  login_path: /auth/login
+  token_field: access_token
+  users:
+    alice:
+      username: alice
+      password_env: SEED_ALICE_PASSWORD
+      default_password: alice-test-pass
+      role: user
+    bob:
+      username: bob
+      password_env: SEED_BOB_PASSWORD
+      default_password: bob-test-pass
+      role: user
+    admin:
+      username: admin
+      password_env: SEED_ADMIN_PASSWORD
+      default_password: admin-test-pass
+      role: admin
+
+unauthenticated_checks:
+  - method: GET
+    path: /items
+    expected_status: [401, 403]
+    remediation: "Require authentication dependency on GET /items and return 401/403."
+  - method: POST
+    path: /items
+    body:
+      title: "Unauthenticated test item"
+    expected_status: [401, 403]
+    remediation: "Require authentication dependency on POST /items before creating records."
+  - method: GET
+    path: /admin/stats
+    expected_status: [401, 403]
+    remediation: "Require authentication dependency on GET /admin/stats."
+
+cross_user_checks:
+  - owner: alice
+    other_user: bob
+    setup:
+      method: POST
+      path: /items
+      body:
+        title: "Alice private isolation test item"
+        description: "Created for cross-user access control verification"
+      id_field: id
+    assertions:
+      - method: GET
+        path: /items/{id}
+        expected_status: [403, 404]
+        remediation: "Verify `item.owner_id == current_user.id` before returning the record."
+      - method: DELETE
+        path: /items/{id}
+        expected_status: [403, 404]
+        remediation: "Verify `item.owner_id == current_user.id` before deleting the record."
+
+role_checks:
+  - actor: alice
+    required_role: admin
+    method: GET
+    path: /admin/stats
+    expected_status: [403]
+    remediation: "Verify `current_user.role == 'admin'` and return 403 Forbidden for non-admin users."

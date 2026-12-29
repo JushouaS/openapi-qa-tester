@@ -1,0 +1,25 @@
+services:
+  sample-api:
+    build:
+      context: ./sample-api
+      dockerfile: Dockerfile
+    container_name: openapi-qa-sample-api
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-sqlite:///./data/sample_api.db}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-only-local-jwt-secret-key-change-me-32b}
+      JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+      JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-60}
+      SEED_ALICE_PASSWORD: ${SEED_ALICE_PASSWORD:-alice-test-pass}
+      SEED_BOB_PASSWORD: ${SEED_BOB_PASSWORD:-bob-test-pass}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-admin-test-pass}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
